@@ -83,6 +83,7 @@ use input::{
 use player::{
     Kinematics,
     Movement,
+    MOVE_DEADLOCK_LIKE,
     MOVE_HYBRID,
     MOVE_QW_LIKE,
     MOVE_VQ3_LIKE,
@@ -625,19 +626,37 @@ impl Application {
         self.ui.move_ground_accel.set_value_as_number(f64::from(self.kinematics.move_ground.accel    ));
         self.ui.move_air_speed   .set_value_as_number(f64::from(self.kinematics.move_air.max_speed   ));
         self.ui.move_air_accel   .set_value_as_number(f64::from(self.kinematics.move_air.accel       ));
-        if let Some(move_air_turning) = self.kinematics.move_air_turning {
-            self.ui.move_turn_enabled.set_checked(true);
-            self.ui.move_turn_speed  .set_disabled(false);
-            self.ui.move_turn_accel  .set_disabled(false);
-            self.ui.move_turn_speed  .set_value_as_number(f64::from(move_air_turning.max_speed));
-            self.ui.move_turn_accel  .set_value_as_number(f64::from(move_air_turning.accel    ));
+        // "Air (turning/fast)" row — used by Hybrid (key-gated) or Deadlock (speed-gated).
+        if let Some(move_air_fast) = self.kinematics.move_air_fast {
+            // Speed-gated fast regime (Deadlock): show fast movement + threshold.
+            self.ui.move_turn_enabled         .set_checked(true);
+            self.ui.move_turn_speed           .set_disabled(false);
+            self.ui.move_turn_accel           .set_disabled(false);
+            self.ui.move_air_ctrl_threshold   .set_disabled(false);
+            self.ui.move_turn_speed           .set_value_as_number(f64::from(move_air_fast.max_speed));
+            self.ui.move_turn_accel           .set_value_as_number(f64::from(move_air_fast.accel    ));
+            self.ui.move_air_ctrl_threshold   .set_value_as_number(f64::from(self.kinematics.air_control_threshold));
+        } else if let Some(move_air_turning) = self.kinematics.move_air_turning {
+            // Key-gated turning regime (Hybrid): show turning movement, no threshold.
+            self.ui.move_turn_enabled         .set_checked(true);
+            self.ui.move_turn_speed           .set_disabled(false);
+            self.ui.move_turn_accel           .set_disabled(false);
+            self.ui.move_air_ctrl_threshold   .set_disabled(true);
+            self.ui.move_turn_speed           .set_value_as_number(f64::from(move_air_turning.max_speed));
+            self.ui.move_turn_accel           .set_value_as_number(f64::from(move_air_turning.accel    ));
+            self.ui.move_air_ctrl_threshold   .set_value("");
         } else {
-            self.ui.move_turn_enabled.set_checked(false);
-            self.ui.move_turn_speed  .set_disabled(true);
-            self.ui.move_turn_accel  .set_disabled(true);
-            self.ui.move_turn_speed  .set_value("");
-            self.ui.move_turn_accel  .set_value("");
+            self.ui.move_turn_enabled         .set_checked(false);
+            self.ui.move_turn_speed           .set_disabled(true);
+            self.ui.move_turn_accel           .set_disabled(true);
+            self.ui.move_air_ctrl_threshold   .set_disabled(true);
+            self.ui.move_turn_speed           .set_value("");
+            self.ui.move_turn_accel           .set_value("");
+            self.ui.move_air_ctrl_threshold   .set_value("");
         }
+        self.ui.move_air_drag     .set_value_as_number(f64::from(self.kinematics.air_drag                  ));
+        self.ui.move_gravity_scale.set_value_as_number(f64::from(self.kinematics.gravity_scale  * 100.0    ));
+        self.ui.move_air_control  .set_value_as_number(f64::from(self.kinematics.air_control_pct * 100.0   ));
     }
 
     fn validate_movement(&mut self) {
@@ -654,33 +673,63 @@ impl Application {
         validate(&mut self.kinematics.move_ground.accel    , MOVE_VQ3_LIKE.move_ground.accel    );
         validate(&mut self.kinematics.move_air.max_speed   , MOVE_VQ3_LIKE.move_air.max_speed   );
         validate(&mut self.kinematics.move_air.accel       , MOVE_VQ3_LIKE.move_air.accel       );
+        validate(&mut self.kinematics.air_control_threshold, MOVE_DEADLOCK_LIKE.air_control_threshold);
+        validate(&mut self.kinematics.air_drag             , 0.0);
+        validate(&mut self.kinematics.gravity_scale        , 0.0);
+        validate(&mut self.kinematics.air_control_pct      , 0.0);
         if let Some(move_air_turning) = &mut self.kinematics.move_air_turning {
             validate(&mut move_air_turning.max_speed, self.kinematics.move_air.max_speed);
             validate(&mut move_air_turning.accel    , self.kinematics.move_air.accel    );
         }
+        if let Some(move_air_fast) = &mut self.kinematics.move_air_fast {
+            validate(&mut move_air_fast.max_speed, MOVE_DEADLOCK_LIKE.move_air_fast.unwrap().max_speed);
+            validate(&mut move_air_fast.accel    , MOVE_DEADLOCK_LIKE.move_air_fast.unwrap().accel    );
+        }
     }
 
     fn update_movement_input(&mut self) {
-        self.kinematics.gravity               = self.ui.move_gravity     .value_as_number() as f32;
-        self.kinematics.jump_impulse          = self.ui.move_jump_impulse.value_as_number() as f32;
-        self.kinematics.friction.stall_speed  = self.ui.move_stall_speed .value_as_number() as f32;
-        self.kinematics.friction.friction     = self.ui.move_friction    .value_as_number() as f32;
-        self.kinematics.move_ground.max_speed = self.ui.move_ground_speed.value_as_number() as f32;
-        self.kinematics.move_ground.accel     = self.ui.move_ground_accel.value_as_number() as f32;
+        self.kinematics.gravity              = self.ui.move_gravity     .value_as_number() as f32;
+        self.kinematics.jump_impulse         = self.ui.move_jump_impulse.value_as_number() as f32;
+        self.kinematics.friction.stall_speed = self.ui.move_stall_speed .value_as_number() as f32;
+        self.kinematics.friction.friction    = self.ui.move_friction    .value_as_number() as f32;
+        // Ground accel is always 10 × ground max speed (sv_accelerate = 10, confirmed for all modeled presets).
+        let ground_max_speed = self.ui.move_ground_speed.value_as_number() as f32;
+        self.kinematics.move_ground.max_speed = ground_max_speed;
+        self.kinematics.move_ground.accel     = 10.0 * ground_max_speed;
         self.kinematics.move_air.max_speed    = self.ui.move_air_speed   .value_as_number() as f32;
         self.kinematics.move_air.accel        = self.ui.move_air_accel   .value_as_number() as f32;
+
+        // "Air (turning/fast)" toggle — disambiguated by the speed threshold field.
         if self.ui.move_turn_enabled.checked() {
             self.ui.move_turn_speed.set_disabled(false);
             self.ui.move_turn_accel.set_disabled(false);
-            self.kinematics.move_air_turning = Some(Movement{
-                max_speed: self.ui.move_turn_speed.value_as_number() as f32,
-                accel    : self.ui.move_turn_accel.value_as_number() as f32,
-            });
+            let turn_speed = self.ui.move_turn_speed.value_as_number() as f32;
+            let turn_accel = self.ui.move_turn_accel.value_as_number() as f32;
+            let threshold  = self.ui.move_air_ctrl_threshold.value_as_number() as f32;
+            if threshold.is_finite() && threshold > 0.0 {
+                // Speed-gated fast regime (Deadlock).
+                self.ui.move_air_ctrl_threshold.set_disabled(false);
+                self.kinematics.move_air_fast    = Some(Movement{ max_speed: turn_speed, accel: turn_accel });
+                self.kinematics.air_control_threshold = threshold;
+                self.kinematics.move_air_turning = None;
+            } else {
+                // Key-gated turning regime (Hybrid).
+                self.ui.move_air_ctrl_threshold.set_disabled(true);
+                self.kinematics.move_air_turning = Some(Movement{ max_speed: turn_speed, accel: turn_accel });
+                self.kinematics.move_air_fast    = None;
+            }
         } else {
-            self.ui.move_turn_speed.set_disabled(true);
-            self.ui.move_turn_accel.set_disabled(true);
+            self.ui.move_turn_speed          .set_disabled(true);
+            self.ui.move_turn_accel          .set_disabled(true);
+            self.ui.move_air_ctrl_threshold  .set_disabled(true);
             self.kinematics.move_air_turning = None;
+            self.kinematics.move_air_fast    = None;
         }
+
+        self.kinematics.air_drag         = self.ui.move_air_drag     .value_as_number() as f32;
+        self.kinematics.gravity_scale    = self.ui.move_gravity_scale.value_as_number() as f32 / 100.0;
+        self.kinematics.air_control_pct  = self.ui.move_air_control  .value_as_number() as f32 / 100.0;
+
         self.validate_movement();
         self.update_movement_display();
     }
@@ -1019,9 +1068,10 @@ impl Application {
             }) as Box<dyn FnMut()>)
         };
 
-        let move_vq3_like_cb = gen_move_preset_cb(MOVE_VQ3_LIKE);
-        let move_qw_like_cb = gen_move_preset_cb(MOVE_QW_LIKE);
-        let move_hybrid_cb = gen_move_preset_cb(MOVE_HYBRID);
+        let move_vq3_like_cb  = gen_move_preset_cb(MOVE_VQ3_LIKE);
+        let move_qw_like_cb   = gen_move_preset_cb(MOVE_QW_LIKE);
+        let move_hybrid_cb    = gen_move_preset_cb(MOVE_HYBRID);
+        let move_deadlock_cb  = gen_move_preset_cb(MOVE_DEADLOCK_LIKE);
 
         app.borrow().ui.move_vq3_like.add_event_listener_with_callback("click",
             move_vq3_like_cb.as_ref().dyn_ref().unwrap())
@@ -1035,6 +1085,10 @@ impl Application {
             move_hybrid_cb.as_ref().dyn_ref().unwrap())
             .expect("failed to add move_hybrid click listener");
 
+        app.borrow().ui.move_deadlock.add_event_listener_with_callback("click",
+            move_deadlock_cb.as_ref().dyn_ref().unwrap())
+            .expect("failed to add move_deadlock click listener");
+
         let update_movement_cb = {
             let app = app.clone();
             Closure::wrap(Box::new(move || {
@@ -1043,17 +1097,21 @@ impl Application {
         };
 
         [
-            &app.borrow().ui.move_gravity     ,
-            &app.borrow().ui.move_jump_impulse,
-            &app.borrow().ui.move_stall_speed ,
-            &app.borrow().ui.move_friction    ,
-            &app.borrow().ui.move_ground_speed,
-            &app.borrow().ui.move_ground_accel,
-            &app.borrow().ui.move_air_speed   ,
-            &app.borrow().ui.move_air_accel   ,
-            &app.borrow().ui.move_turn_enabled,
-            &app.borrow().ui.move_turn_speed  ,
-            &app.borrow().ui.move_turn_accel  ,
+            &app.borrow().ui.move_gravity           ,
+            &app.borrow().ui.move_jump_impulse      ,
+            &app.borrow().ui.move_stall_speed       ,
+            &app.borrow().ui.move_friction          ,
+            &app.borrow().ui.move_ground_speed      ,
+            &app.borrow().ui.move_ground_accel      ,
+            &app.borrow().ui.move_air_speed         ,
+            &app.borrow().ui.move_air_accel         ,
+            &app.borrow().ui.move_turn_enabled      ,
+            &app.borrow().ui.move_turn_speed        ,
+            &app.borrow().ui.move_turn_accel        ,
+            &app.borrow().ui.move_air_ctrl_threshold,
+            &app.borrow().ui.move_air_drag          ,
+            &app.borrow().ui.move_gravity_scale     ,
+            &app.borrow().ui.move_air_control       ,
         ].iter().for_each(|element| {
             element.add_event_listener_with_callback("change",
                 update_movement_cb.as_ref().dyn_ref().unwrap())
@@ -1098,6 +1156,7 @@ impl Application {
         move_vq3_like_cb.forget();
         move_qw_like_cb.forget();
         move_hybrid_cb.forget();
+        move_deadlock_cb.forget();
         update_movement_cb.forget();
         update_bot_cb.forget();
     }
@@ -1264,7 +1323,8 @@ impl Application {
         let is_jumping = self.key_state.space;
         let is_grounded = self.player_state.is_grounded() && !is_jumping;
         let is_turning = self.key_state.is_side_strafe();
-        let max_speed = self.kinematics.effective_movement(is_grounded, is_turning).max_speed;
+        let speed = self.player_state.vel.xy().magnitude();
+        let max_speed = self.kinematics.effective_movement(is_grounded, is_turning, speed).max_speed;
 
         {
             let fovx = Rad::atan(self.perspective.aspect * (self.perspective.fovy / 2.0).tan()) * 2.0;

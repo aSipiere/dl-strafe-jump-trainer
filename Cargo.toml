@@ -10,14 +10,14 @@ crate-type = ["cdylib"]
 [dependencies]
 cgmath = {version="0.17", features=["serde", "swizzle"]}
 console_error_panic_hook = "0.1"
-js-sys = "0.3"
+js-sys = "0.3.69"
 rand = {version="0.7", features=["wasm-bindgen"]}
 serde = {version="1.0", features=["derive"]}
 serde_json = "1.0"
-wasm-bindgen = "0.2"
+wasm-bindgen = "0.2.92"
 
 [dependencies.web-sys]
-version = "0.3"
+version = "0.3.69"
 features = [
     'CssStyleDeclaration',
     'Document',
