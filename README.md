@@ -37,6 +37,7 @@ cd utils && cargo run --release
 - **Stamina** — Deadlock heroes have a stamina system that gates dashes and double jumps. Not yet modelled.
 - **Double jump** — lateral impulse magnitude is unknown and not implemented.
 - **Dashes** — require new player state (crouch flag, grace timer, stamina charge). Not yet implemented.
+- **Tutorial** — original tutorial is Q3-style and references mechanics that don't apply to Deadlock. Hidden from the menu pending a rewrite.
 
 ## License
 
