@@ -18,7 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 <html lang="en">
     <head>
         <meta content="text/html;charset=utf-8" http-equiv="Content-Type"/>
-        <title>Strafe Jump Trainer</title>
+        <title>Deadlock Airstrafe Trainer</title>
         <link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.10.2/css/fontawesome.min.css' integrity='sha256-0mlw4Ae1j9eDzZTzLuw5X9fBCL9nAehrtVyKfIstZQA=' crossorigin='anonymous'>
         <link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.10.2/css/solid.min.css' integrity='sha256-xlh4aT8Ni/MnbIvFWbnIrJ+YKe+1S/y1xNQl7YWArXc=' crossorigin='anonymous'>
         <style>
@@ -254,17 +254,25 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
                 </div>
             </div>
             <div id="strafe_menu">
-                <h1>Strafe Jump Trainer 2019</h1>
+                <h1>Deadlock Airstrafe Trainer</h1>
                 <button id="strafe_menu_continue" class="strafe_hidden">Continue</button>
-                <button id="strafe_menu_tutorial">Tutorial</button>
+                <button id="strafe_menu_tutorial" class="strafe_hidden">Tutorial</button>
                 <button id="strafe_menu_practice">Practice</button>
                 <div id="strafe_options">
                     <div>
                         <h2>Mouse Settings</h2>
-                        <input id="strafe_mouse_input" type="range" min="-13" max="-8" step="0.01">
-                        <div style="text-align:right;">
-                            <label id="strafe_mouse_display" for="strafe_mouse_input" data-tooltip="~10 &times; [Mouse DPI] is ideal"></label>
-                        </div>
+                        <table style="width:100%; font-size:12pt;">
+                            <tbody>
+                                <tr>
+                                    <td><label for="strafe_mouse_dpi">DPI</label></td>
+                                    <td><input id="strafe_mouse_dpi" type="number" min="100" max="32000" step="100"></td>
+                                </tr>
+                                <tr>
+                                    <td><label for="strafe_mouse_cm_per_360">cm/360</label></td>
+                                    <td><input id="strafe_mouse_cm_per_360" type="number" min="0.1" max="500" step="0.01" placeholder="—" disabled></td>
+                                </tr>
+                            </tbody>
+                        </table>
                         <div style="margin-top:0.5em;">
                             <label for="strafe_mouse_flip_x">Flip X</label><input id="strafe_mouse_flip_x" type="checkbox">
                             <label for="strafe_mouse_flip_y">Flip Y</label><input id="strafe_mouse_flip_y" type="checkbox">
@@ -292,9 +300,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
                         <div>
                             <h2>Movement</h2>
                             <div id="strafe_move_presets">
-                                <button id="strafe_move_vq3-like" data-tooltip="Moderate acceleration in a gradual arc; high top speed">Vanilla</button>
-                                <button id="strafe_move_qw-like" data-tooltip="Rapid acceleration and quick, sharp turns; low top speed">Old-Timey</button>
-                                <button id="strafe_move_hybrid" data-tooltip="Anisotropic hybrid mode; strafe with left- or right-only to make sharp turns">Hybrid</button>
+                                <button id="strafe_move_deadlock" data-tooltip="Deadlock baseline: speed-gated air control (80 u/s slow / 50 u/s fast above 450 u/s), sv_friction=4. Ground speed 550 u/s placeholder — change to your hero&apos;s confirmed value.">Deadlock</button>
+                                <button id="strafe_move_haze" data-tooltip="Haze: ground speed 386 u/s (9.8 m/s × 39.37). Air control identical to Deadlock baseline.">Haze</button>
+                                <button id="strafe_move_celeste" data-tooltip="Celeste: ground 307 u/s, gravity 600 (−25%), air slow 115.2 u/s / fast 72 u/s (+44%), sv_accelerate=11.">Celeste</button>
                             </div>
                             <table style="text-align:left;">
                                 <tbody>
@@ -320,27 +328,20 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
                                         <td><input id="strafe_move_ground_speed" type="number" min="10" max="1000"></td>
                                     </tr>
                                     <tr>
-                                        <td><label for="strafe_move_ground_accel">Acceleration</label></td>
-                                        <td><input id="strafe_move_ground_accel" type="number" min="100" max="10000"></td>
+                                        <td><label for="strafe_move_ground_accel_pct" data-tooltip="Ground acceleration modifier in percent. Base accel = 10 × ground max speed. 0 = no change.">Acceleration %</label></td>
+                                        <td><input id="strafe_move_ground_accel_pct" type="number" min="-50" max="200" step="1"></td>
                                     </tr>
                                     <tr>
-                                        <td colspan="2" rowspan="2">Air</td>
-                                        <td><label for="strafe_move_air_speed">Max Speed</label></td>
-                                        <td><input id="strafe_move_air_speed" type="number" min="10" max="1000"></td>
+                                        <td colspan="3"><label for="strafe_move_air_accel_pct" data-tooltip="Air acceleration modifier in percent. Base accel = 10 × wishspeed cap. 0 = no change (sv_accelerate 10). Celeste = +10% (sv_accelerate 11).">Air Acceleration %</label></td>
+                                        <td><input id="strafe_move_air_accel_pct" type="number" min="-50" max="200" step="1"></td>
                                     </tr>
                                     <tr>
-                                        <td><label for="strafe_move_air_accel">Acceleration</label></td>
-                                        <td><input id="strafe_move_air_accel" type="number" min="100" max="10000"></td>
+                                        <td colspan="3"><label for="strafe_move_gravity_scale" data-tooltip="Gravity multiplier offset in percent (e.g. -25 for Celeste&apos;s -25% gravity). Effective gravity = base × (1 + scale/100). 0 = no change.">Gravity Scale %</label></td>
+                                        <td><input id="strafe_move_gravity_scale" type="number" min="-100" max="200" step="1"></td>
                                     </tr>
                                     <tr>
-                                        <td rowspan="2"><label for="strafe_move_turn_enabled">Air (turning)</label></td>
-                                        <td rowspan="2"><input id="strafe_move_turn_enabled" type="checkbox"></td>
-                                        <td><label for="strafe_move_turn_speed">Max Speed</label></td>
-                                        <td><input id="strafe_move_turn_speed" type="number" min="10" max="1000"></td>
-                                    </tr>
-                                    <tr>
-                                        <td><label for="strafe_move_turn_accel">Acceleration</label></td>
-                                        <td><input id="strafe_move_turn_accel" type="number" min="100" max="10000"></td>
+                                        <td colspan="3"><label for="strafe_move_air_control" data-tooltip="Air Control % stat (per-hero/item). Scales air wishspeed caps: effective cap = base × (1 + pct/100). 0 = no change. Formula unconfirmed — treat as best-guess.">Air Control %</label></td>
+                                        <td><input id="strafe_move_air_control" type="number" min="-100" max="200" step="1"></td>
                                     </tr>
                                 </tbody>
                             </table>

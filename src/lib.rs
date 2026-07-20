@@ -82,10 +82,9 @@ use input::{
 };
 use player::{
     Kinematics,
-    Movement,
-    MOVE_HYBRID,
-    MOVE_QW_LIKE,
-    MOVE_VQ3_LIKE,
+    MOVE_CELESTE,
+    MOVE_DEADLOCK_LIKE,
+    MOVE_HAZE,
     PlayerState,
     PLAYER_RADIUS,
 };
@@ -375,7 +374,7 @@ impl Application {
                 far: 100_000.0,
             },
             player_state: PlayerState::default(),
-            kinematics: MOVE_VQ3_LIKE,
+            kinematics: MOVE_DEADLOCK_LIKE,
             strafe_bot: Some(StrafeBot::new(StrafeConfig::STANDARD)),
             auto_hop : true,
             auto_move: true,
@@ -597,9 +596,16 @@ impl Application {
 
     fn update_mouse_sensitivity(&mut self) {
         let sense = self.mouse_settings.scale;
-        self.ui.mouse_input.set_value_as_number(f64::from(sense.0.log2()));
-        self.ui.mouse_display.dyn_ref::<web_sys::Node>().unwrap().set_text_content(
-            Some(format!("{:.0} counts/rotation", Rad::<f32>::full_turn() / sense).as_str()));
+        let dpi   = self.mouse_settings.dpi;
+        self.ui.mouse_dpi.set_value_as_number(f64::from(dpi));
+        if dpi > 0.0 {
+            let cm_per_360 = (Rad::<f32>::full_turn() / sense) / dpi * 2.54;
+            self.ui.mouse_cm_per_360.set_value_as_number(f64::from(cm_per_360));
+            self.ui.mouse_cm_per_360.set_disabled(false);
+        } else {
+            self.ui.mouse_cm_per_360.set_value("");
+            self.ui.mouse_cm_per_360.set_disabled(true);
+        }
     }
 
     fn set_map(&mut self, map: MapOption) {
@@ -617,27 +623,15 @@ impl Application {
     }
 
     fn update_movement_display(&mut self) {
-        self.ui.move_gravity     .set_value_as_number(f64::from(self.kinematics.gravity              ));
-        self.ui.move_jump_impulse.set_value_as_number(f64::from(self.kinematics.jump_impulse         ));
-        self.ui.move_stall_speed .set_value_as_number(f64::from(self.kinematics.friction.stall_speed ));
-        self.ui.move_friction    .set_value_as_number(f64::from(self.kinematics.friction.friction    ));
-        self.ui.move_ground_speed.set_value_as_number(f64::from(self.kinematics.move_ground.max_speed));
-        self.ui.move_ground_accel.set_value_as_number(f64::from(self.kinematics.move_ground.accel    ));
-        self.ui.move_air_speed   .set_value_as_number(f64::from(self.kinematics.move_air.max_speed   ));
-        self.ui.move_air_accel   .set_value_as_number(f64::from(self.kinematics.move_air.accel       ));
-        if let Some(move_air_turning) = self.kinematics.move_air_turning {
-            self.ui.move_turn_enabled.set_checked(true);
-            self.ui.move_turn_speed  .set_disabled(false);
-            self.ui.move_turn_accel  .set_disabled(false);
-            self.ui.move_turn_speed  .set_value_as_number(f64::from(move_air_turning.max_speed));
-            self.ui.move_turn_accel  .set_value_as_number(f64::from(move_air_turning.accel    ));
-        } else {
-            self.ui.move_turn_enabled.set_checked(false);
-            self.ui.move_turn_speed  .set_disabled(true);
-            self.ui.move_turn_accel  .set_disabled(true);
-            self.ui.move_turn_speed  .set_value("");
-            self.ui.move_turn_accel  .set_value("");
-        }
+        self.ui.move_gravity         .set_value_as_number(f64::from(self.kinematics.gravity                ));
+        self.ui.move_jump_impulse    .set_value_as_number(f64::from(self.kinematics.jump_impulse           ));
+        self.ui.move_stall_speed     .set_value_as_number(f64::from(self.kinematics.friction.stall_speed   ));
+        self.ui.move_friction        .set_value_as_number(f64::from(self.kinematics.friction.friction      ));
+        self.ui.move_ground_speed    .set_value_as_number(f64::from(self.kinematics.ground_max_speed       ));
+        self.ui.move_ground_accel_pct.set_value_as_number(f64::from(self.kinematics.ground_accel_pct * 100.0));
+        self.ui.move_air_accel_pct   .set_value_as_number(f64::from(self.kinematics.air_accel_pct    * 100.0));
+        self.ui.move_gravity_scale   .set_value_as_number(f64::from(self.kinematics.gravity_scale     * 100.0));
+        self.ui.move_air_control     .set_value_as_number(f64::from(self.kinematics.air_control_pct   * 100.0));
     }
 
     fn validate_movement(&mut self) {
@@ -646,41 +640,28 @@ impl Application {
                 *value = default;
             }
         }
-        validate(&mut self.kinematics.gravity              , MOVE_VQ3_LIKE.gravity              );
-        validate(&mut self.kinematics.jump_impulse         , MOVE_VQ3_LIKE.jump_impulse         );
-        validate(&mut self.kinematics.friction.stall_speed , MOVE_VQ3_LIKE.friction.stall_speed );
-        validate(&mut self.kinematics.friction.friction    , MOVE_VQ3_LIKE.friction.friction    );
-        validate(&mut self.kinematics.move_ground.max_speed, MOVE_VQ3_LIKE.move_ground.max_speed);
-        validate(&mut self.kinematics.move_ground.accel    , MOVE_VQ3_LIKE.move_ground.accel    );
-        validate(&mut self.kinematics.move_air.max_speed   , MOVE_VQ3_LIKE.move_air.max_speed   );
-        validate(&mut self.kinematics.move_air.accel       , MOVE_VQ3_LIKE.move_air.accel       );
-        if let Some(move_air_turning) = &mut self.kinematics.move_air_turning {
-            validate(&mut move_air_turning.max_speed, self.kinematics.move_air.max_speed);
-            validate(&mut move_air_turning.accel    , self.kinematics.move_air.accel    );
-        }
+        validate(&mut self.kinematics.gravity              , MOVE_DEADLOCK_LIKE.gravity              );
+        validate(&mut self.kinematics.jump_impulse         , MOVE_DEADLOCK_LIKE.jump_impulse         );
+        validate(&mut self.kinematics.friction.stall_speed , MOVE_DEADLOCK_LIKE.friction.stall_speed );
+        validate(&mut self.kinematics.friction.friction    , MOVE_DEADLOCK_LIKE.friction.friction    );
+        validate(&mut self.kinematics.ground_max_speed     , MOVE_DEADLOCK_LIKE.ground_max_speed     );
+        validate(&mut self.kinematics.ground_accel_pct     , 0.0);
+        validate(&mut self.kinematics.air_accel_pct        , 0.0);
+        validate(&mut self.kinematics.gravity_scale        , 0.0);
+        validate(&mut self.kinematics.air_control_pct      , 0.0);
     }
 
     fn update_movement_input(&mut self) {
-        self.kinematics.gravity               = self.ui.move_gravity     .value_as_number() as f32;
-        self.kinematics.jump_impulse          = self.ui.move_jump_impulse.value_as_number() as f32;
-        self.kinematics.friction.stall_speed  = self.ui.move_stall_speed .value_as_number() as f32;
-        self.kinematics.friction.friction     = self.ui.move_friction    .value_as_number() as f32;
-        self.kinematics.move_ground.max_speed = self.ui.move_ground_speed.value_as_number() as f32;
-        self.kinematics.move_ground.accel     = self.ui.move_ground_accel.value_as_number() as f32;
-        self.kinematics.move_air.max_speed    = self.ui.move_air_speed   .value_as_number() as f32;
-        self.kinematics.move_air.accel        = self.ui.move_air_accel   .value_as_number() as f32;
-        if self.ui.move_turn_enabled.checked() {
-            self.ui.move_turn_speed.set_disabled(false);
-            self.ui.move_turn_accel.set_disabled(false);
-            self.kinematics.move_air_turning = Some(Movement{
-                max_speed: self.ui.move_turn_speed.value_as_number() as f32,
-                accel    : self.ui.move_turn_accel.value_as_number() as f32,
-            });
-        } else {
-            self.ui.move_turn_speed.set_disabled(true);
-            self.ui.move_turn_accel.set_disabled(true);
-            self.kinematics.move_air_turning = None;
-        }
+        self.kinematics.gravity              = self.ui.move_gravity     .value_as_number() as f32;
+        self.kinematics.jump_impulse         = self.ui.move_jump_impulse.value_as_number() as f32;
+        self.kinematics.friction.stall_speed = self.ui.move_stall_speed .value_as_number() as f32;
+        self.kinematics.friction.friction    = self.ui.move_friction    .value_as_number() as f32;
+        self.kinematics.ground_max_speed = self.ui.move_ground_speed    .value_as_number() as f32;
+        self.kinematics.ground_accel_pct = self.ui.move_ground_accel_pct.value_as_number() as f32 / 100.0;
+        self.kinematics.air_accel_pct    = self.ui.move_air_accel_pct   .value_as_number() as f32 / 100.0;
+        self.kinematics.gravity_scale    = self.ui.move_gravity_scale   .value_as_number() as f32 / 100.0;
+        self.kinematics.air_control_pct  = self.ui.move_air_control     .value_as_number() as f32 / 100.0;
+
         self.validate_movement();
         self.update_movement_display();
     }
@@ -924,16 +905,39 @@ impl Application {
         let mouse_sense_cb = {
             let app = app.clone();
             Closure::wrap(Box::new(move || {
-                let log2_sense = app.borrow().ui.mouse_input.value_as_number() as f32;
-                app.borrow_mut().mouse_settings.scale = Rad::<f32>(log2_sense.exp2());
+                let cm_per_360 = app.borrow().ui.mouse_cm_per_360.value_as_number() as f32;
+                let dpi        = app.borrow().mouse_settings.dpi;
+                if dpi > 0.0 && cm_per_360 > 0.0 {
+                    let counts_per_360 = cm_per_360 / 2.54 * dpi;
+                    app.borrow_mut().mouse_settings.scale = Rad::<f32>::full_turn() / counts_per_360;
+                }
                 app.borrow_mut().update_mouse_sensitivity();
                 app.borrow().save_mouse_settings();
             }) as Box<dyn FnMut()>)
         };
 
-        app.borrow().ui.mouse_input.add_event_listener_with_callback("input",
+        app.borrow().ui.mouse_cm_per_360.add_event_listener_with_callback("input",
             mouse_sense_cb.as_ref().dyn_ref().unwrap())
-            .expect("failed to add mouse_input input listener");
+            .expect("failed to add mouse_cm_per_360 input listener");
+
+        let mouse_dpi_cb = {
+            let app = app.clone();
+            Closure::wrap(Box::new(move || {
+                let dpi        = app.borrow().ui.mouse_dpi.value_as_number() as f32;
+                let cm_per_360 = app.borrow().ui.mouse_cm_per_360.value_as_number() as f32;
+                app.borrow_mut().mouse_settings.dpi = if dpi > 0.0 { dpi } else { 0.0 };
+                if dpi > 0.0 && cm_per_360 > 0.0 {
+                    let counts_per_360 = cm_per_360 / 2.54 * dpi;
+                    app.borrow_mut().mouse_settings.scale = Rad::<f32>::full_turn() / counts_per_360;
+                }
+                app.borrow_mut().update_mouse_sensitivity();
+                app.borrow().save_mouse_settings();
+            }) as Box<dyn FnMut()>)
+        };
+
+        app.borrow().ui.mouse_dpi.add_event_listener_with_callback("input",
+            mouse_dpi_cb.as_ref().dyn_ref().unwrap())
+            .expect("failed to add mouse_dpi input listener");
 
         let mouse_flip_x_cb = {
             let app = app.clone();
@@ -1019,21 +1023,21 @@ impl Application {
             }) as Box<dyn FnMut()>)
         };
 
-        let move_vq3_like_cb = gen_move_preset_cb(MOVE_VQ3_LIKE);
-        let move_qw_like_cb = gen_move_preset_cb(MOVE_QW_LIKE);
-        let move_hybrid_cb = gen_move_preset_cb(MOVE_HYBRID);
+        let move_deadlock_cb  = gen_move_preset_cb(MOVE_DEADLOCK_LIKE);
+        let move_haze_cb      = gen_move_preset_cb(MOVE_HAZE);
+        let move_celeste_cb   = gen_move_preset_cb(MOVE_CELESTE);
 
-        app.borrow().ui.move_vq3_like.add_event_listener_with_callback("click",
-            move_vq3_like_cb.as_ref().dyn_ref().unwrap())
-            .expect("failed to add move_vq3_like click listener");
+        app.borrow().ui.move_deadlock.add_event_listener_with_callback("click",
+            move_deadlock_cb.as_ref().dyn_ref().unwrap())
+            .expect("failed to add move_deadlock click listener");
 
-        app.borrow().ui.move_qw_like.add_event_listener_with_callback("click",
-            move_qw_like_cb.as_ref().dyn_ref().unwrap())
-            .expect("failed to add move_qw_like click listener");
+        app.borrow().ui.move_haze.add_event_listener_with_callback("click",
+            move_haze_cb.as_ref().dyn_ref().unwrap())
+            .expect("failed to add move_haze click listener");
 
-        app.borrow().ui.move_hybrid.add_event_listener_with_callback("click",
-            move_hybrid_cb.as_ref().dyn_ref().unwrap())
-            .expect("failed to add move_hybrid click listener");
+        app.borrow().ui.move_celeste.add_event_listener_with_callback("click",
+            move_celeste_cb.as_ref().dyn_ref().unwrap())
+            .expect("failed to add move_celeste click listener");
 
         let update_movement_cb = {
             let app = app.clone();
@@ -1043,17 +1047,15 @@ impl Application {
         };
 
         [
-            &app.borrow().ui.move_gravity     ,
-            &app.borrow().ui.move_jump_impulse,
-            &app.borrow().ui.move_stall_speed ,
-            &app.borrow().ui.move_friction    ,
-            &app.borrow().ui.move_ground_speed,
-            &app.borrow().ui.move_ground_accel,
-            &app.borrow().ui.move_air_speed   ,
-            &app.borrow().ui.move_air_accel   ,
-            &app.borrow().ui.move_turn_enabled,
-            &app.borrow().ui.move_turn_speed  ,
-            &app.borrow().ui.move_turn_accel  ,
+            &app.borrow().ui.move_gravity         ,
+            &app.borrow().ui.move_jump_impulse    ,
+            &app.borrow().ui.move_stall_speed     ,
+            &app.borrow().ui.move_friction        ,
+            &app.borrow().ui.move_ground_speed    ,
+            &app.borrow().ui.move_ground_accel_pct,
+            &app.borrow().ui.move_air_accel_pct   ,
+            &app.borrow().ui.move_gravity_scale   ,
+            &app.borrow().ui.move_air_control     ,
         ].iter().for_each(|element| {
             element.add_event_listener_with_callback("change",
                 update_movement_cb.as_ref().dyn_ref().unwrap())
@@ -1091,13 +1093,14 @@ impl Application {
         tutorial_cb.forget();
         practice_cb.forget();
         mouse_sense_cb.forget();
+        mouse_dpi_cb.forget();
         mouse_flip_x_cb.forget();
         mouse_flip_y_cb.forget();
         map_runway_cb.forget();
         map_freestyle_cb.forget();
-        move_vq3_like_cb.forget();
-        move_qw_like_cb.forget();
-        move_hybrid_cb.forget();
+        move_deadlock_cb.forget();
+        move_haze_cb.forget();
+        move_celeste_cb.forget();
         update_movement_cb.forget();
         update_bot_cb.forget();
     }
@@ -1115,10 +1118,9 @@ impl Application {
         self.player_state.add_rotation(yaw, pitch);
 
         let is_jumping = self.key_state.space;
-        let is_turning = self.key_state.is_side_strafe();
 
         let wish_dir = self.player_state.wish_dir(self.key_state, Rad::zero(), Rad::zero());
-        self.player_state.sim_kinematics(&self.kinematics, dt, wish_dir, is_jumping, is_turning);
+        self.player_state.sim_kinematics(&self.kinematics, dt, wish_dir, is_jumping);
 
         self.map.interact(&mut self.player_state);
 
@@ -1263,8 +1265,8 @@ impl Application {
 
         let is_jumping = self.key_state.space;
         let is_grounded = self.player_state.is_grounded() && !is_jumping;
-        let is_turning = self.key_state.is_side_strafe();
-        let max_speed = self.kinematics.effective_movement(is_grounded, is_turning).max_speed;
+        let speed = self.player_state.vel.xy().magnitude();
+        let max_speed = self.kinematics.effective_movement(is_grounded, speed).max_speed;
 
         {
             let fovx = Rad::atan(self.perspective.aspect * (self.perspective.fovy / 2.0).tan()) * 2.0;
