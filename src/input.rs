@@ -27,6 +27,8 @@ pub struct MouseSettings {
     pub scale : Rad<f32>,
     pub flip_x: bool,
     pub flip_y: bool,
+    #[serde(default)]
+    pub dpi: f32,
 }
 
 impl MouseSettings {
@@ -49,6 +51,7 @@ impl Default for MouseSettings {
             scale : Rad(0.000_785),
             flip_x: false,
             flip_y: false,
+            dpi: 0.0,
         }
     }
 }

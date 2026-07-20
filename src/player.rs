@@ -33,6 +33,10 @@ pub const PLAYER_EYELEVEL: f32 = 64.0;
 pub const PLAYER_RADIUS: f32 = 16.0;
 pub const JUMP_GROUND_DIST: f32 = 0.25;
 
+pub const BASE_AIR_SLOW: f32 = 80.0;
+pub const BASE_AIR_FAST: f32 = 50.0;
+pub const BASE_AIR_THRESHOLD: f32 = 450.0;
+
 #[derive(Copy, Clone)]
 pub struct Friction {
     pub stall_speed: f32,
@@ -69,51 +73,32 @@ pub struct Kinematics {
     pub gravity: f32,
     pub jump_impulse: f32,
     pub friction: Friction,
-    pub move_ground: Movement,
-    pub move_air: Movement,
-    pub move_air_turning: Option<Movement>,
-    // Speed-gated second air regime (Deadlock).  None = single air regime.
-    pub move_air_fast: Option<Movement>,
-    // Speed threshold at which move_air_fast activates.
-    // 450 u/s is stated on the Deadlock wiki air-strafing page; no cvar for it
-    // was found in the cvarlist dump — likely a hardcoded engine constant.
-    pub air_control_threshold: f32,
-    // Passive per-tick horizontal speed decay while airborne.
-    // citadel_air_drag_min = 0.2; treated here as a flat multiplicative
-    // constant.  Exact formula unknown (may be speed-scaled between a min/max).
-    pub air_drag: f32,
+    pub ground_max_speed: f32,
+    // Additive % modifier on base 10× ground accel (0.0 = no change).
+    pub ground_accel_pct: f32,
+    // Additive % modifier on base 10× air accel (0.0 = no change).
+    pub air_accel_pct: f32,
     // Multiplier offset applied to gravity (0.0 = no change).
-    // Deadlock wiki description: "modifies how gravity acceleration affects the player".
     pub gravity_scale: f32,
-    // Wishspeed cap multiplier offset (0.0 = no change).
-    // Per-hero / per-item stat; structural guess — scales move_air / move_air_fast
-    // caps, analogous to how gravity_scale scales gravity.  Formula unconfirmed.
-    // TODO: double jump lateral impulse — magnitude unknown, not implemented.
+    // Wishspeed cap modifier as fraction (0.0 = no change).
+    // Scales BASE_AIR_SLOW / BASE_AIR_FAST.  Formula unconfirmed.
     pub air_control_pct: f32,
 }
 
 impl Kinematics {
-    pub fn effective_movement(&self, is_grounded: bool, is_turning: bool, speed: f32) -> Movement {
+    pub fn effective_movement(&self, is_grounded: bool, speed: f32) -> Movement {
         if is_grounded {
-            return self.move_ground;
+            let accel = 10.0 * self.ground_max_speed * (1.0 + self.ground_accel_pct);
+            return Movement { max_speed: self.ground_max_speed, accel };
         }
-        // Speed-gated air control (Deadlock): two regimes based on horizontal speed.
-        if let Some(fast) = self.move_air_fast {
-            let slow_max = self.move_air.max_speed * (1.0 + self.air_control_pct);
-            let fast_max = fast.max_speed * (1.0 + self.air_control_pct);
-            return if speed >= self.air_control_threshold {
-                Movement { max_speed: fast_max, accel: 10.0 * fast_max }
-            } else {
-                Movement { max_speed: slow_max, accel: 10.0 * slow_max }
-            };
+        let slow_max = BASE_AIR_SLOW * (1.0 + self.air_control_pct);
+        let fast_max = BASE_AIR_FAST * (1.0 + self.air_control_pct);
+        let accel_mult = 1.0 + self.air_accel_pct;
+        if speed >= BASE_AIR_THRESHOLD {
+            Movement { max_speed: fast_max, accel: 10.0 * fast_max * accel_mult }
+        } else {
+            Movement { max_speed: slow_max, accel: 10.0 * slow_max * accel_mult }
         }
-        // Key-gated air control (Hybrid: pure A/D keys with no W/S).
-        if is_turning {
-            if let Some(move_air_turning) = self.move_air_turning {
-                return move_air_turning;
-            }
-        }
-        self.move_air
     }
 
     pub fn sim(&self,
@@ -121,8 +106,7 @@ impl Kinematics {
         dt: f32,
         wish_dir: Vector2<f32>,
         mut is_grounded: bool,
-        is_jumping: bool,
-        is_turning: bool)
+        is_jumping: bool)
     {
         if is_grounded && is_jumping {
             vel.z += self.jump_impulse;
@@ -134,94 +118,11 @@ impl Kinematics {
         }
 
         let speed = vel.xy().magnitude();
-        self.effective_movement(is_grounded, is_turning, speed).sim(vel, dt, wish_dir);
-
-        // Passive air drag — separate from the wishdir-projection deceleration
-        // already produced by the Movement formula above.
-        if !is_grounded && self.air_drag > 0.0 {
-            let xy_speed = vel.xy().magnitude();
-            if xy_speed > 0.0 {
-                let new_speed = (xy_speed - xy_speed * self.air_drag * dt).max(0.0);
-                vel.x *= new_speed / xy_speed;
-                vel.y *= new_speed / xy_speed;
-            }
-        }
+        self.effective_movement(is_grounded, speed).sim(vel, dt, wish_dir);
 
         vel.z -= self.gravity * (1.0 + self.gravity_scale) * dt;
     }
 }
-
-pub const MOVE_VQ3_LIKE: Kinematics = Kinematics{
-    gravity: 800.0,
-    jump_impulse: 270.0,
-    friction: Friction{
-        stall_speed: 100.0,
-        friction: 6.0,
-    },
-    move_ground: Movement{
-        max_speed: 320.0,
-        accel: 10.0 * 320.0,
-    },
-    move_air: Movement{
-        max_speed: 320.0,
-        accel: 1.0 * 320.0,
-    },
-    move_air_turning: None,
-    move_air_fast: None,
-    air_control_threshold: 450.0,
-    air_drag: 0.0,
-    gravity_scale: 0.0,
-    air_control_pct: 0.0,
-};
-
-pub const MOVE_QW_LIKE: Kinematics = Kinematics{
-    gravity: 800.0,
-    jump_impulse: 270.0,
-    friction: Friction{
-        stall_speed: 100.0,
-        friction: 6.0,
-    },
-    move_ground: Movement{
-        max_speed: 320.0,
-        accel: 10.0 * 320.0,
-    },
-    move_air: Movement{
-        max_speed: 30.0,
-        accel: 10.0 * 320.0,
-    },
-    move_air_turning: None,
-    move_air_fast: None,
-    air_control_threshold: 450.0,
-    air_drag: 0.0,
-    gravity_scale: 0.0,
-    air_control_pct: 0.0,
-};
-
-pub const MOVE_HYBRID: Kinematics = Kinematics{
-    gravity: 800.0,
-    jump_impulse: 270.0,
-    friction: Friction{
-        stall_speed: 100.0,
-        friction: 6.0,
-    },
-    move_ground: Movement{
-        max_speed: 320.0,
-        accel: 10.0 * 320.0,
-    },
-    move_air: Movement{
-        max_speed: 320.0,
-        accel: 1.0 * 320.0,
-    },
-    move_air_turning: Some(Movement{
-        max_speed: 35.0,
-        accel: 2100.0,
-    }),
-    move_air_fast: None,
-    air_control_threshold: 450.0,
-    air_drag: 0.0,
-    gravity_scale: 0.0,
-    air_control_pct: 0.0,
-};
 
 // Deadlock air-strafe physics (Source 2 engine).
 //
@@ -241,33 +142,41 @@ pub const MOVE_HYBRID: Kinematics = Kinematics{
 // Not implemented:
 //   Double-jump lateral impulse — magnitude entirely unknown.
 //   Sliding — requires new player state (crouch flag, grace timer).
+// 550 u/s ground speed is a placeholder; change to your hero's confirmed value.
 pub const MOVE_DEADLOCK_LIKE: Kinematics = Kinematics{
     gravity: 800.0,
     jump_impulse: 270.0,
-    friction: Friction{
-        stall_speed: 100.0,
-        friction: 4.0,
-    },
-    // 550 u/s ≈ 13.97 m/s placeholder; change to your hero's confirmed move speed.
-    move_ground: Movement{
-        max_speed: 550.0,
-        accel: 10.0 * 550.0,
-    },
-    // Slow regime (below 450 u/s): citadel_aircontrol_speed_slow = 80.
-    move_air: Movement{
-        max_speed: 80.0,
-        accel: 10.0 * 80.0,
-    },
-    move_air_turning: None,
-    // Fast regime (at/above 450 u/s): citadel_aircontrol_speed_fast = 50.
-    move_air_fast: Some(Movement{
-        max_speed: 50.0,
-        accel: 10.0 * 50.0,
-    }),
-    air_control_threshold: 450.0,
-    air_drag: 0.2,
+    friction: Friction{ stall_speed: 100.0, friction: 4.0 },
+    ground_max_speed: 550.0,
+    ground_accel_pct: 0.0,
+    air_accel_pct: 0.0,
     gravity_scale: 0.0,
     air_control_pct: 0.0,
+};
+
+// Haze — confirmed ground speed (9.8 m/s × 39.37 ≈ 386 u/s).
+pub const MOVE_HAZE: Kinematics = Kinematics{
+    gravity: 800.0,
+    jump_impulse: 270.0,
+    friction: Friction{ stall_speed: 100.0, friction: 4.0 },
+    ground_max_speed: 386.0,
+    ground_accel_pct: 0.0,
+    air_accel_pct: 0.0,
+    gravity_scale: 0.0,
+    air_control_pct: 0.0,
+};
+
+// Celeste — ground 307 u/s (7.8 m/s × 39.37), −25% gravity,
+// Air Control +44% (base 80/50 × 1.44), sv_accelerate 11 → air_accel_pct +10%.
+pub const MOVE_CELESTE: Kinematics = Kinematics{
+    gravity: 800.0,
+    jump_impulse: 270.0,
+    friction: Friction{ stall_speed: 100.0, friction: 4.0 },
+    ground_max_speed: 307.0,
+    ground_accel_pct: 0.0,
+    air_accel_pct: 0.10,
+    gravity_scale: -0.25,
+    air_control_pct: 0.44,
 };
 
 pub struct PlayerState {
@@ -348,12 +257,11 @@ impl PlayerState {
         kinematics: &Kinematics,
         dt: f32,
         wish_dir: Vector2<f32>,
-        is_jumping: bool,
-        is_turning: bool)
+        is_jumping: bool)
     {
         let is_grounded = self.is_grounded();
 
-        kinematics.sim(&mut self.vel, dt, wish_dir, is_grounded, is_jumping, is_turning);
+        kinematics.sim(&mut self.vel, dt, wish_dir, is_grounded, is_jumping);
 
         self.pos += self.vel * dt;
 
