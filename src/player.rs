@@ -250,23 +250,28 @@ impl PlayerState {
     }
 
     pub fn is_grounded(&self) -> bool {
-        self.pos.z < JUMP_GROUND_DIST && self.vel.z < 0.001
+        self.is_grounded_at(0.0)
+    }
+
+    pub fn is_grounded_at(&self, floor_z: f32) -> bool {
+        (self.pos.z - floor_z) < JUMP_GROUND_DIST && self.vel.z < 0.001
     }
 
     pub fn sim_kinematics(&mut self,
         kinematics: &Kinematics,
         dt: f32,
         wish_dir: Vector2<f32>,
-        is_jumping: bool)
+        is_jumping: bool,
+        floor_z: f32)
     {
-        let is_grounded = self.is_grounded();
+        let is_grounded = self.is_grounded_at(floor_z);
 
         kinematics.sim(&mut self.vel, dt, wish_dir, is_grounded, is_jumping);
 
         self.pos += self.vel * dt;
 
-        if self.pos.z < 0.0 {
-            self.pos.z = 0.0;
+        if self.pos.z < floor_z {
+            self.pos.z = floor_z;
             if self.vel.z < 0.0 {
                 self.vel.z = 0.0;
             }

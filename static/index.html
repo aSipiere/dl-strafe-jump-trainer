@@ -217,11 +217,18 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
             }
             #strafe_speedometer {
                 position: absolute;
-                bottom: 1em;
-                right: 1em;
+                top: calc(50% + 2em);
+                left: 50%;
+                transform: translateX(-50%);
                 font-family: 'Inconsolata', monospace;
                 font-size: 36pt;
-                text-align: right;
+                text-align: left;
+                white-space: nowrap;
+            }
+            .speed-arrow {
+                display: inline-block;
+                width: 1.2ch;
+                text-align: center;
             }
         </style>
     </head>
@@ -248,9 +255,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
                 </table>
                 <div id="strafe_framerate"></div>
                 <div id="strafe_speedometer">
-                    <span id="strafe_speed_ups"></span><br>
-                    <span id="strafe_speed_mph"></span><br>
-                    <span id="strafe_speed_kph"></span>
+                    <span id="strafe_speed_arrow" class="speed-arrow"></span><span id="strafe_speed_ups"></span><br>
+                    <span class="speed-arrow"></span><span id="strafe_speed_mps"></span>
                 </div>
             </div>
             <div id="strafe_menu">
@@ -295,6 +301,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
                             <div>
                                 <button id="strafe_map_runway" data-tooltip="Endless road without obstacles">Runway</button>
                                 <button id="strafe_map_freestyle" data-tooltip="Randomly placed boxes, ideal for practicing air-control">Freestyle</button>
+                                <button id="strafe_map_stairs" data-tooltip="Descending staircase with infinite-height walls">Stairs</button>
                             </div>
                         </div>
                         <div>

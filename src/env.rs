@@ -30,7 +30,7 @@ use crate::gfx::{
     VertexAttrib,
     VERTEX_ATTRIB_DEFAULT,
 };
-use crate::player::{PlayerState, PLAYER_RADIUS};
+use crate::player::{PlayerState, PLAYER_RADIUS, JUMP_GROUND_DIST};
 
 use cgmath::prelude::*;
 use rand::prelude::*;
@@ -40,6 +40,7 @@ use web_sys::WebGlRenderingContext;
 
 pub trait Map {
     fn atmosphere_color(&self) -> Color;
+    fn floor_z_at(&self, _y: f32) -> f32 { 0.0 }
     fn interact(&mut self, player: &mut PlayerState);
     fn draw(&self,
         gl: &GlContext,
@@ -218,6 +219,117 @@ impl Map for Runway {
                     draw_objects(objects);
                 }
             }
+        }
+    }
+}
+
+const STAIRS_STEP_LENGTH: f32 = 1024.0;
+const STAIRS_STEP_HEIGHT: f32 = 192.0;
+
+pub struct Stairs {
+    length: f32,
+    width: f32,
+    step_mesh: Mesh,
+    wall_mesh: Mesh,
+    step_transforms: Vec<Matrix4<f32>>,
+}
+
+impl Stairs {
+    pub fn new(gl: &GlContext) -> Self {
+        const LENGTH: f32 = 16384.0;
+        const WIDTH : f32 = 2048.0;
+        let n_steps = (LENGTH / STAIRS_STEP_LENGTH) as i32;
+        let half    = n_steps / 2;
+        let total_drop = n_steps as f32 * STAIRS_STEP_HEIGHT;
+
+        let step_transforms = (-half..half)
+            .map(|i| Matrix4::from_translation(Vector3::new(
+                0.0,
+                i as f32 * STAIRS_STEP_LENGTH,
+                -(i as f32) * STAIRS_STEP_HEIGHT,
+            )))
+            .collect();
+
+        Self {
+            length: LENGTH,
+            width: WIDTH,
+            step_mesh: gen_box(gl,
+                Point3::new(-WIDTH/2.0, 0.0, -STAIRS_STEP_HEIGHT),
+                Point3::new( WIDTH/2.0, STAIRS_STEP_LENGTH, 0.0),
+                128.0).unwrap(),
+            wall_mesh: gen_box(gl,
+                Point3::new(-WALL_THICKNESS/2.0, -LENGTH/2.0, -(total_drop + WALL_THICKNESS)),
+                Point3::new( WALL_THICKNESS/2.0,  LENGTH/2.0, 4096.0),
+                64.0).unwrap(),
+            step_transforms,
+        }
+    }
+}
+
+impl Map for Stairs {
+    fn atmosphere_color(&self) -> Color { Color::new(0.5, 0.7, 0.9, 0.0001) }
+
+    fn floor_z_at(&self, y: f32) -> f32 {
+        let step = (y / STAIRS_STEP_LENGTH).floor() as i32;
+        -(step as f32) * STAIRS_STEP_HEIGHT
+    }
+
+    fn interact(&mut self, player: &mut PlayerState) {
+        if player.pos.x - PLAYER_RADIUS < -self.width / 2.0 {
+            player.pos.x = -self.width / 2.0 + PLAYER_RADIUS;
+            if player.vel.x < 0.0 { player.vel.x = 0.0; }
+        }
+        if player.pos.x + PLAYER_RADIUS > self.width / 2.0 {
+            player.pos.x = self.width / 2.0 - PLAYER_RADIUS;
+            if player.vel.x > 0.0 { player.vel.x = 0.0; }
+        }
+        let n_steps = (self.length / STAIRS_STEP_LENGTH).floor();
+        let total_drop = n_steps * STAIRS_STEP_HEIGHT;
+        if player.pos.y > self.length / 2.0 {
+            player.pos.y -= self.length;
+            player.pos.z += total_drop;
+        }
+        if player.pos.y < -self.length / 2.0 {
+            player.pos.y += self.length;
+            player.pos.z -= total_drop;
+        }
+    }
+
+    fn draw(&self,
+        gl: &GlContext,
+        program: &Program,
+        view_matrix: &Matrix4<f32>,
+        projection_matrix: &Matrix4<f32>)
+    {
+        for &y_off in &[0.0f32, -self.length, self.length] {
+            let z_off = -y_off * STAIRS_STEP_HEIGHT / STAIRS_STEP_LENGTH;
+            let offset_matrix = Matrix4::from_translation(Vector3::new(0.0, y_off, z_off));
+
+            let fog_color = self.atmosphere_color();
+            let wall0_constants = [("M_instance", Constant::VertexAttrib(ConstantValue::Matrix4(
+                Matrix4::from_translation(Vector3::unit_x() * -(self.width + WALL_THICKNESS)/2.0),
+            )))];
+            let wall1_constants = [("M_instance", Constant::VertexAttrib(ConstantValue::Matrix4(
+                Matrix4::from_translation(Vector3::unit_x() * (self.width + WALL_THICKNESS)/2.0),
+            )))];
+
+            let step_constants: Vec<[(&str, Constant); 1]> = self.step_transforms.iter()
+                .map(|m| [("M_instance", Constant::VertexAttrib(ConstantValue::Matrix4(*m)))])
+                .collect();
+
+            let mut objects: Vec<(&[_], _, _)> = vec![
+                (&wall0_constants, self.wall_mesh.clone(), None),
+                (&wall1_constants, self.wall_mesh.clone(), None),
+            ];
+            objects.extend(step_constants.iter()
+                .map(|c| -> (&[_], _, _) { (c, self.step_mesh.clone(), None) }));
+
+            draw_pass(gl, program, &[
+                ("V"        , Constant::Uniform(ConstantValue::Matrix4(*view_matrix))),
+                ("P"        , Constant::Uniform(ConstantValue::Matrix4(*projection_matrix))),
+                ("fog_color", Constant::Uniform(ConstantValue::Color(fog_color))),
+                ("M_group"  , Constant::Uniform(ConstantValue::Matrix4(offset_matrix))),
+            ], objects);
         }
     }
 }
