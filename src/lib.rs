@@ -94,10 +94,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 
-const UNITS_PER_MILE: f32 = 12.0 * 5280.0;
-const UNITS_PER_KM: f32 = 39370.1;
-const MPH_PER_UPS: f32 = 3600.0 / UNITS_PER_MILE;
-const KPH_PER_UPS: f32 = 3600.0 / UNITS_PER_KM;
+const MPS_PER_UPS: f32 = 1.0 / 39.37;
 
 #[derive(Copy, Clone)]
 enum TimedStage {
@@ -306,6 +303,8 @@ struct Application {
     last_frame_us: u32,
     tick_remainder_s: f32,
     framerate: f32,
+    prev_speed: f32,
+    arrow_timer: f32,
     map_option: MapOption,
     map: Box<Map>,
     warp_effect: Option<WarpEffect>,
@@ -394,6 +393,8 @@ impl Application {
             last_frame_us: 0,
             tick_remainder_s: 0.0,
             framerate: 0.0,
+            prev_speed: 0.0,
+            arrow_timer: 0.0,
             map_option: MapOption::Runway,
             map,
             warp_effect,
@@ -1341,15 +1342,23 @@ impl Application {
 
         {
             let speed_ups = self.player_state.vel.xy().magnitude();
-            let speed_mph = speed_ups * MPH_PER_UPS;
-            let speed_kph = speed_ups * KPH_PER_UPS;
+            let speed_mps = speed_ups * MPS_PER_UPS;
+
+            self.arrow_timer += frame_duration_s;
+            if self.arrow_timer >= 0.05 {
+                self.arrow_timer = 0.0;
+                let arrow = if speed_ups > self.prev_speed + 0.5 { "↑" }
+                            else if speed_ups < self.prev_speed - 0.5 { "↓" }
+                            else { "=" };
+                self.prev_speed = speed_ups;
+                self.ui.speed_arrow.dyn_ref::<web_sys::Node>().unwrap()
+                    .set_text_content(Some(arrow));
+            }
 
             self.ui.speed_ups.dyn_ref::<web_sys::Node>().unwrap()
                 .set_text_content(Some(format!("{:.1}UPS", speed_ups).as_str()));
-            self.ui.speed_mph.dyn_ref::<web_sys::Node>().unwrap()
-                .set_text_content(Some(format!("{:.1}MPH", speed_mph).as_str()));
-            self.ui.speed_kph.dyn_ref::<web_sys::Node>().unwrap()
-                .set_text_content(Some(format!("{:.1}KPH", speed_kph).as_str()));
+            self.ui.speed_mps.dyn_ref::<web_sys::Node>().unwrap()
+                .set_text_content(Some(format!("{:.2} m/s", speed_mps).as_str()));
         }
 
         if frame_duration_s > 0.000_001 {
